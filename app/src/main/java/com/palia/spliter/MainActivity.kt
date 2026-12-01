@@ -186,7 +186,7 @@ private fun ToolCard(title: String, icon: androidx.compose.ui.graphics.vector.Im
 @Composable
 private fun EditorScreen(
     modifier: Modifier, video: Uri?, player: ExoPlayer, duration: Long, playhead: Long, cuts: List<Long>,
-    onPick: () -> Unit, onSeek: (Long) -> Unit, onSplit: () -> Unit, onRemove: (Long) -> Unit
+    onPick: () -> Unit, onSeek: (Long) -> Unit, onSplit: () -> Unit, onRemove: (Long) -> Unit, onExport: () -> Unit
 ) {
     Column(modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
