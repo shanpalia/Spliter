@@ -87,7 +87,7 @@ jobs:
         id: apk_artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Spliter-APK
+          name: DOWNLOAD-SPLITER-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -100,9 +100,9 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           {
-            echo "## Spliter APK Download"
+            echo "## DOWNLOAD SPLITER APK"
             echo
-            echo "[**⬇ Download Spliter APK (Actions Artifact)**]($ARTIFACT_URL)"
+            echo "[**⬇ DOWNLOAD SPLITER APK — TAP HERE**]($ARTIFACT_URL)"
             echo
             echo "[Open GitHub Release](https://github.com/${GITHUB_REPOSITORY}/releases/tag/apk-build-${RUN_NUMBER})"
           } >> "$GITHUB_STEP_SUMMARY"
