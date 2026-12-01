@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and publish APK
+    name: Build, verify and publish APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,19 +23,73 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK build tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
+      # Reuse one stable debug certificate across GitHub-hosted runners.
+      - name: Restore stable debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: spliter-android-debug-keystore-v1
+
+      - name: Ensure stable signing key exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Spliter Debug,O=PaliaAPK HUB,C=IN"
+          fi
+          chmod 600 "$HOME/.android/debug.keystore"
+
       - name: Build APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK to Actions Artifacts
+      - name: Sign APK with stable certificate and verify signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          SIGNED="${APK%.apk}-stable.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$HOME/.android/debug.keystore" \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out "$SIGNED" "$APK"
+          mv "$SIGNED" "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee signing-report.txt
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey | tee keystore-report.txt
+          APK_SHA256="$(sed -n 's/.*certificate SHA-256 digest: *//p' signing-report.txt | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          KEY_SHA256="$(sed -n 's/^[[:space:]]*SHA256: *//p' keystore-report.txt | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$APK_SHA256" && test -n "$KEY_SHA256"
+          test "$APK_SHA256" = "$KEY_SHA256"
+          echo "Verified APK SHA-256: $APK_SHA256"
+
+      - name: Upload verified APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Spliter-signed-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Spliter-verified-APK
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            signing-report.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -44,6 +98,10 @@ jobs:
         with:
           tag_name: apk-build-${{ github.run_number }}
           name: Spliter APK Build ${{ github.run_number }}
+          body: |
+            Native Android build for Spliter.
+            APK signature verification is included in the build workflow.
+            Note: this is a stable debug certificate build, not a Play Store production signing certificate.
           prerelease: true
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
