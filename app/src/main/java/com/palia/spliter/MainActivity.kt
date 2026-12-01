@@ -12,11 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,6 +49,7 @@ import android.os.Looper
 import java.util.Locale
 
 private val Blue = Color(0xFF0866F5)
+private val Cyan = Color(0xFF20C7FF)
 private val Ink = Color(0xFF101828)
 private val Page = Color(0xFFF7FAFF)
 private val Line = Color(0xFFE5EDFA)
@@ -66,6 +65,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SpliterApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(1800); showSplash = false }
     var selectedVideo by remember { mutableStateOf<Uri?>(null) }
     var tab by remember { mutableStateOf("Home") }
     var duration by remember { mutableLongStateOf(0L) }
@@ -92,44 +93,68 @@ private fun SpliterApp() {
         }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Blue, secondary = Color(0xFF16BDF2), background = Page, surface = Color.White, onSurface = Ink)) {
-        Scaffold(
-            containerColor = Page,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White) {
-                    val items = listOf("Home", "Split", "Projects", "Profile")
-                    val icons = listOf(Icons.Default.Home, Icons.Default.ContentCut, Icons.Default.VideoLibrary, Icons.Default.Person)
-                    items.forEachIndexed { index, label ->
-                        NavigationBarItem(
-                            selected = tab == label,
-                            onClick = { tab = label },
-                            icon = { Icon(icons[index], contentDescription = label) },
-                            label = { Text(label) },
-                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = Color(0xFFEAF2FF))
-                        )
+    MaterialTheme(colorScheme = lightColorScheme(primary = Blue, secondary = Cyan, background = Page, surface = Color.White, onSurface = Ink)) {
+        if (showSplash) {
+            SplashScreen()
+        } else {
+            Scaffold(
+                containerColor = Page,
+                bottomBar = {
+                    NavigationBar(containerColor = Color.White) {
+                        val items = listOf("Home", "Split", "Projects", "Profile")
+                        val icons = listOf(Icons.Default.Home, Icons.Default.ContentCut, Icons.Default.VideoLibrary, Icons.Default.Person)
+                        items.forEachIndexed { index, label ->
+                            NavigationBarItem(
+                                selected = tab == label,
+                                onClick = { tab = label },
+                                icon = { Icon(icons[index], contentDescription = label) },
+                                label = { Text(label) },
+                                colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = Color(0xFFEAF2FF))
+                            )
+                        }
                     }
                 }
+            ) { padding ->
+                when (tab) {
+                    "Split" -> EditorScreen(
+                        Modifier.padding(padding), selectedVideo, player, duration, playhead, cuts,
+                        onPick = { picker.launch("video/*") },
+                        onSeek = { player.seekTo(it) },
+                        onSplit = {
+                            val point = player.currentPosition
+                            if (point > 0 && point < duration && cuts.none { kotlin.math.abs(it - point) < 400 }) {
+                                cuts.add(point)
+                                Toast.makeText(context, "Split marker added", Toast.LENGTH_SHORT).show()
+                            } else Toast.makeText(context, "Move to a valid position first", Toast.LENGTH_SHORT).show()
+                        },
+                        onRemove = { cuts.remove(it) },
+                        onExport = { exportSplitClips(context, selectedVideo, duration, cuts.toList()) }
+                    )
+                    "Projects" -> InfoPage("My Projects", "Your saved editing projects will appear here.")
+                    "Profile" -> InfoPage("Profile", "By PaliaAPK HUB • Developer by ShanPalia")
+                    else -> HomeScreen(Modifier.padding(padding), { picker.launch("video/*") }, { tab = "Split" })
+                }
             }
-        ) { padding ->
-            when (tab) {
-                "Split" -> EditorScreen(
-                    Modifier.padding(padding), selectedVideo, player, duration, playhead, cuts,
-                    onPick = { picker.launch("video/*") },
-                    onSeek = { player.seekTo(it) },
-                    onSplit = {
-                        val point = player.currentPosition
-                        if (point > 0 && point < duration && cuts.none { kotlin.math.abs(it - point) < 400 }) {
-                            cuts.add(point)
-                            Toast.makeText(context, "Split marker added", Toast.LENGTH_SHORT).show()
-                        } else Toast.makeText(context, "Move to a valid position first", Toast.LENGTH_SHORT).show()
-                    },
-                    onRemove = { cuts.remove(it) },
-                    onExport = { exportSplitClips(context, selectedVideo, duration, cuts.toList()) }
-                )
-                "Projects" -> InfoPage("My Projects", "Your saved editing projects will appear here.")
-                "Profile" -> InfoPage("Profile", "By PaliaAPK HUB • Developer by ShanPalia")
-                else -> HomeScreen(Modifier.padding(padding), { picker.launch("video/*") }, { tab = "Split" })
+        }
+    }
+}
+
+@Composable
+private fun SplashScreen() {
+    Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(112.dp).background(Blue, RoundedCornerShape(30.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.ContentCut, contentDescription = "Spliter", tint = Color.White, modifier = Modifier.size(62.dp))
             }
+            Spacer(Modifier.height(20.dp))
+            Text("Spliter", style = MaterialTheme.typography.headlineLarge, color = Blue, fontWeight = FontWeight.Black)
+            Text("Video Splitter & Cutter", color = Ink.copy(alpha = .7f), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(28.dp))
+            Text("By PaliaAPK HUB", color = Blue, fontWeight = FontWeight.Bold)
+            Text("Developer by ShanPalia", color = Ink.copy(alpha = .6f), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -278,17 +303,9 @@ private fun exportSplitClips(context: android.content.Context, source: Uri?, dur
         val (startMs, endMs) = ranges[index]
         val output = File(outputDir, "Spliter_Part_${index + 1}.mp4")
         if (output.exists()) output.delete()
-
-        val clipping = ClippingConfiguration.Builder()
-            .setStartPositionMs(startMs)
-            .setEndPositionMs(endMs)
-            .build()
-        val mediaItem = MediaItem.Builder()
-            .setUri(source)
-            .setClippingConfiguration(clipping)
-            .build()
+        val clipping = ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+        val mediaItem = MediaItem.Builder().setUri(source).setClippingConfiguration(clipping).build()
         val editedItem = EditedMediaItem.Builder(mediaItem).build()
-
         val transformer = Transformer.Builder(context)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
@@ -296,17 +313,11 @@ private fun exportSplitClips(context: android.content.Context, source: Uri?, dur
                     mainHandler.post { exportNext() }
                 }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    mainHandler.post {
-                        Toast.makeText(context, "Export failed on Part ${index + 1}: ${exportException.message}", Toast.LENGTH_LONG).show()
-                    }
+                    mainHandler.post { Toast.makeText(context, "Export failed on Part ${index + 1}: ${exportException.message}", Toast.LENGTH_LONG).show() }
                 }
-            })
-            .build()
-        try {
-            transformer.start(editedItem, output.absolutePath)
-        } catch (error: Exception) {
-            Toast.makeText(context, "Could not export Part ${index + 1}: ${error.message}", Toast.LENGTH_LONG).show()
-        }
+            }).build()
+        try { transformer.start(editedItem, output.absolutePath) }
+        catch (error: Exception) { Toast.makeText(context, "Could not export Part ${index + 1}: ${error.message}", Toast.LENGTH_LONG).show() }
     }
     Toast.makeText(context, "Exporting ${ranges.size} clips…", Toast.LENGTH_SHORT).show()
     exportNext()
