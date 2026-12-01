@@ -2,6 +2,8 @@ package com.palia.spliter
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import java.io.File
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,9 +37,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaItem.ClippingConfiguration
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import kotlinx.coroutines.delay
+import android.os.Handler
+import android.os.Looper
 import java.util.Locale
 
 private val Blue = Color(0xFF0866F5)
@@ -112,7 +123,8 @@ private fun SpliterApp() {
                             Toast.makeText(context, "Split marker added", Toast.LENGTH_SHORT).show()
                         } else Toast.makeText(context, "Move to a valid position first", Toast.LENGTH_SHORT).show()
                     },
-                    onRemove = { cuts.remove(it) }
+                    onRemove = { cuts.remove(it) },
+                    onExport = { exportSplitClips(context, selectedVideo, duration, cuts.toList()) }
                 )
                 "Projects" -> InfoPage("My Projects", "Your saved editing projects will appear here.")
                 "Profile" -> InfoPage("Profile", "By PaliaAPK HUB • Developer by ShanPalia")
@@ -217,7 +229,12 @@ private fun EditorScreen(
                     }
                 }
             }
-            Text("Next: trim handles, multi-track audio/video, text, filters, transitions and export.", color = Ink.copy(alpha = .6f), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onExport, modifier = Modifier.fillMaxWidth(), enabled = duration > 0) {
+                Icon(Icons.Default.FileDownload, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Export all clips")
+            }
+            Text("Exports each section between split markers as a separate MP4 file.", color = Ink.copy(alpha = .6f), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -234,4 +251,63 @@ private fun InfoPage(title: String, message: String) {
 private fun stamp(ms: Long): String {
     val seconds = (ms / 1000).coerceAtLeast(0)
     return String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+}
+
+private fun exportSplitClips(context: android.content.Context, source: Uri?, durationMs: Long, cutPoints: List<Long>) {
+    if (source == null || durationMs <= 0L) {
+        Toast.makeText(context, "Please select a video first", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val boundaries = (listOf(0L) + cutPoints.distinct().filter { it > 0L && it < durationMs }.sorted() + durationMs)
+    val ranges = boundaries.zipWithNext().filter { it.second > it.first }
+    if (ranges.isEmpty()) {
+        Toast.makeText(context, "No valid clip sections found", Toast.LENGTH_SHORT).show()
+        return
+    }
+
+    val outputDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Spliter")
+    if (!outputDir.exists()) outputDir.mkdirs()
+    val mainHandler = Handler(Looper.getMainLooper())
+    var index = 0
+
+    fun exportNext() {
+        if (index >= ranges.size) {
+            Toast.makeText(context, "Done! ${ranges.size} MP4 clips saved in Spliter app Movies folder.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val (startMs, endMs) = ranges[index]
+        val output = File(outputDir, "Spliter_Part_${index + 1}.mp4")
+        if (output.exists()) output.delete()
+
+        val clipping = ClippingConfiguration.Builder()
+            .setStartPositionMs(startMs)
+            .setEndPositionMs(endMs)
+            .build()
+        val mediaItem = MediaItem.Builder()
+            .setUri(source)
+            .setClippingConfiguration(clipping)
+            .build()
+        val editedItem = EditedMediaItem.Builder(mediaItem).build()
+
+        val transformer = Transformer.Builder(context)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    index += 1
+                    mainHandler.post { exportNext() }
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    mainHandler.post {
+                        Toast.makeText(context, "Export failed on Part ${index + 1}: ${exportException.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+            .build()
+        try {
+            transformer.start(editedItem, output.absolutePath)
+        } catch (error: Exception) {
+            Toast.makeText(context, "Could not export Part ${index + 1}: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+    Toast.makeText(context, "Exporting ${ranges.size} clips…", Toast.LENGTH_SHORT).show()
+    exportNext()
 }
