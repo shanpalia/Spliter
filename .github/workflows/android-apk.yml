@@ -84,12 +84,28 @@ jobs:
           echo "Verified APK SHA-256: $APK_SHA256"
 
       - name: Upload APK artifact
+        id: apk_artifact
         uses: actions/upload-artifact@v4
         with:
           name: Spliter-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Add visible APK download link to Actions summary
+        if: success()
+        shell: bash
+        env:
+          ARTIFACT_URL: ${{ steps.apk_artifact.outputs.artifact-url }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          {
+            echo "## Spliter APK Download"
+            echo
+            echo "[**⬇ Download Spliter APK (Actions Artifact)**]($ARTIFACT_URL)"
+            echo
+            echo "[Open GitHub Release](https://github.com/${GITHUB_REPOSITORY}/releases/tag/apk-build-${RUN_NUMBER})"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload signing report separately
         uses: actions/upload-artifact@v4
